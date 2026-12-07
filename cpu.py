@@ -40,6 +40,11 @@ class Y86Simulator:
         self.valE = 0
         self.valM = 0
         self.Cnd = False
+        # 译码/写回阶段选出的寄存器编号（保存为属性，便于可视化工具读取）
+        self.srcA = RNONE
+        self.srcB = RNONE
+        self.dstE = RNONE
+        self.dstM = RNONE
 
         self.trace = []
 
@@ -174,6 +179,7 @@ class Y86Simulator:
         elif self.icode in (I_PUSHQ, I_POPQ, I_CALL, I_RET):
             srcB = RSP
 
+        self.srcA, self.srcB = srcA, srcB
         self.valA = self.REG[srcA]
         self.valB = self.REG[srcB]
 
@@ -276,6 +282,7 @@ class Y86Simulator:
         if self.icode in (I_MRMOVQ, I_POPQ):
             dstM = self.rA
 
+        self.dstE, self.dstM = dstE, dstM
         if dstE != RNONE:
             self.REG[dstE] = self.valE
         # popq %rsp 的两个目标相同，内存值必须最后写入。

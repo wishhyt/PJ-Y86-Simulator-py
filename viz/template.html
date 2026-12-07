@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Y86-64 · __TITLE__</title>
+<style>
+:root{
+  --bg:#f5f4f0; --panel:#ffffff; --ink:#1c1c1e; --muted:#8a8a8e; --line:#e4e2dc;
+  --hl:#fff4cc; --hl-ink:#8a5a00;
+  --F:#2f6fdb; --D:#0f9488; --E:#7c4ddb; --M:#e0771d; --W:#2f9e44; --P:#5b6473;
+  --bad:#d64545; --ok:#2f9e44;
+  --mono:"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:14px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;
+  color:var(--ink);background:var(--bg);display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:20px;padding:12px 20px;background:var(--panel);
+  border-bottom:1px solid var(--line)}
+header h1{font-size:16px;margin:0;font-weight:650;letter-spacing:.2px;white-space:nowrap}
+header h1 span{color:var(--muted);font-weight:500}
+.controls{display:flex;gap:6px;align-items:center}
+button{font:inherit;border:1px solid var(--line);background:#fafaf8;border-radius:8px;
+  padding:5px 11px;cursor:pointer;color:var(--ink);min-width:36px}
+button:hover{background:#efede7}
+button.primary{background:var(--ink);color:#fff;border-color:var(--ink);min-width:72px}
+.stepinfo{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+.stepinfo b{color:var(--ink);font-size:18px}
+.stat{font:600 12px var(--mono);padding:3px 9px;border-radius:99px;background:#e7f5ea;color:var(--ok)}
+.stat.HLT{background:#fff1dc;color:#b06000}.stat.ADR,.stat.INS{background:#fde8e8;color:var(--bad)}
+.spacer{flex:1}
+select{font:inherit;border:1px solid var(--line);border-radius:8px;padding:4px 6px;background:#fafaf8}
+.timeline{position:relative;padding:8px 20px 4px;background:var(--panel);border-bottom:1px solid var(--line)}
+.timeline input{width:100%;margin:0;accent-color:var(--ink)}
+.ticks{position:relative;height:8px;margin:0 7px}
+.ticks i{position:absolute;top:0;width:2px;height:8px;border-radius:1px;opacity:.75}
+main{flex:1;display:grid;grid-template-columns:minmax(240px,1fr) minmax(400px,1.55fr) minmax(300px,1.15fr);
+  gap:14px;padding:14px 20px;min-height:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;display:flex;
+  flex-direction:column;min-height:0;overflow:hidden}
+.panel h2{font-size:12px;font-weight:650;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;
+  margin:0;padding:10px 14px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between}
+.scroll{overflow:auto;min-height:0;flex:1}
+/* 程序清单 */
+.lst{font:12.5px/1.25 var(--mono)}
+.row{display:grid;grid-template-columns:6px 50px 1fr 34px;align-items:center;cursor:pointer;
+  border-left:3px solid transparent}
+.row:hover{background:#f6f5f1}
+.row .heat{height:100%;}
+.row .addr{color:var(--muted);padding:3px 0 3px 8px}
+.row .txt{padding:3px 6px;white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.row .cnt{color:var(--muted);text-align:right;padding-right:10px;font-size:11px}
+.row .lbl{color:var(--E);font-weight:650}
+.row.cur{background:var(--hl);border-left-color:var(--hl-ink)}
+.row.cur .txt{font-weight:650}
+.row.next{box-shadow:inset 0 0 0 1px #d9cfa8}
+.row.dead{opacity:.45}
+/* 指令横幅 */
+.banner{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.banner .ins{font:650 22px var(--mono)}
+.chip{font-size:12px;padding:2px 9px;border-radius:99px;background:#efeef9;color:var(--E);font-weight:600}
+.chip.code{background:#eef2f7;color:var(--P);font-family:var(--mono)}
+.chip.jump{background:#e7f5ea;color:var(--ok)}.chip.nojump{background:#f0f0f0;color:var(--muted)}
+/* 六阶段 */
+.stages{padding:10px 12px;display:flex;flex-direction:column;gap:8px;overflow:auto}
+.stage{display:grid;grid-template-columns:118px 1fr;border:1px solid var(--line);border-radius:10px;
+  overflow:hidden;background:#fff;transition:opacity .2s}
+.stage .name{padding:9px 12px;color:#fff;font-weight:650;display:flex;flex-direction:column;justify-content:center}
+.stage .name small{font-weight:500;opacity:.85;font-size:11px}
+.stage .body{padding:8px 12px;font:12.5px/1.6 var(--mono);white-space:pre-wrap;word-break:break-word}
+.stage.idle{opacity:.38}.stage.idle .body{color:var(--muted);font-family:inherit}
+.stage .err{color:var(--bad);font-weight:650}
+.stage.pulse{animation:pulse .55s ease-out both}
+@keyframes pulse{0%{transform:translateX(-6px);box-shadow:0 0 0 0 rgba(0,0,0,.0)}
+  40%{box-shadow:0 0 0 4px var(--glow)}100%{transform:none;box-shadow:0 0 0 0 rgba(0,0,0,0)}}
+/* 状态 */
+.regs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:10px 12px}
+.reg{border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-family:var(--mono);transition:background .3s}
+.reg .n{font-size:11px;color:var(--muted)}.reg .v{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reg.chg{background:var(--hl);border-color:#e9d38a}.reg.chg .n{color:var(--hl-ink)}
+.cc{display:flex;gap:6px;padding:0 12px 10px}
+.flag{flex:1;text-align:center;border:1px solid var(--line);border-radius:8px;padding:5px;font:600 13px var(--mono)}
+.flag.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.flag.chg{outline:2px solid #e9b949;outline-offset:1px}
+.stack{font:12.5px/1.5 var(--mono);padding:4px 0}
+.srow{display:grid;grid-template-columns:30px 62px 1fr;padding:1px 12px}
+.srow .p{color:var(--M);font-weight:700}.srow .a{color:var(--muted)}
+.srow.top{background:#fff3e6}.srow.w{background:var(--hl)}
+.ev{font:12px/1.5 var(--mono);padding:2px 12px;cursor:pointer;white-space:nowrap}
+.ev:hover{background:#f6f5f1}.ev.future{opacity:.3}.ev.now{background:var(--hl)}
+.ev .s{color:var(--muted);display:inline-block;width:34px}
+.ev .k{display:inline-block;width:40px;font-weight:650}
+.ev .back{color:var(--M)}
+.right{display:grid;grid-template-rows:auto minmax(0,1fr);gap:14px;min-height:0}
+.right>.panel:last-child{min-height:0}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:14px;min-height:0}
+kbd{font:11px var(--mono);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:#fafaf8}
+.help{color:var(--muted);font-size:12px;white-space:nowrap}
+@media (max-width:1240px){.help{display:none}}
+@media (max-width:1100px){main{grid-template-columns:minmax(220px,1fr) minmax(380px,1.5fr) minmax(280px,1.1fr);gap:10px;padding:10px 12px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Y86-64 Simulator <span id="pname"></span></h1>
+  <div class="controls">
+    <button id="first" title="回到开头 (Home)">⏮</button>
+    <button id="prev" title="上一步 (←)">◀</button>
+    <button id="play" class="primary" title="播放/暂停 (空格)">▶ 播放</button>
+    <button id="next" title="下一步 (→)">▶</button>
+    <button id="last" title="跳到结尾 (End)">⏭</button>
+    <select id="speed" title="播放速度">
+      <option value="1400">慢</option><option value="700" selected>中</option><option value="250">快</option>
+    </select>
+  </div>
+  <div class="stepinfo">第 <b id="stepno">0</b> / <span id="total">0</span> 步</div>
+  <span id="stat" class="stat">AOK</span>
+  <div class="spacer"></div>
+  <div class="help"><kbd>←</kbd><kbd>→</kbd> 单步 · <kbd>空格</kbd> 播放 · 点击代码行跳到该行</div>
+</header>
+<div class="timeline">
+  <input id="slider" type="range" min="1" value="1">
+  <div class="ticks" id="ticks"></div>
+</div>
+<main>
+  <section class="panel">
+    <h2><span>程序清单</span><span>执行次数</span></h2>
+    <div class="scroll lst" id="listing"></div>
+  </section>
+
+  <section class="panel">
+    <div class="banner" id="banner"></div>
+    <div class="stages" id="stages"></div>
+  </section>
+
+  <section class="right">
+    <div class="panel">
+      <h2><span>寄存器</span><span>高亮 = 本步被写入</span></h2>
+      <div class="regs" id="regs"></div>
+      <div class="cc" id="cc"></div>
+    </div>
+    <div class="split" style="min-height:0">
+      <div class="panel"><h2><span>栈</span><span>◀ %rsp</span></h2><div class="scroll stack" id="stack"></div></div>
+      <div class="panel"><h2><span>控制流</span></h2><div class="scroll" id="events"></div></div>
+    </div>
+  </section>
+</main>
+<script>
+const DATA = /*__DATA__*/null;
+const STAGE_KEYS = ["F","D","E","M","W","P"];
+const $ = id => document.getElementById(id);
+const cycles = DATA.cycles, N = cycles.length;
+const TWO64 = 1n << 64n;
+
+function fmt(v){
+  const s = BigInt(v);
+  if ((s >= 0n && s < 10n) || (s < 0n && s > -1000n)) return s.toString();
+  if (s < 0n) return "0x" + (s + TWO64).toString(16);
+  return "0x" + s.toString(16);
+}
+const hex3 = n => "0x" + n.toString(16).padStart(3, "0");
+const esc = s => s.replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+
+/* ---------- 静态部分：程序清单 / 时间轴刻度 / 控制流事件 ---------- */
+$("pname").textContent = "· " + DATA.name;
+$("total").textContent = N;
+$("slider").max = N;
+
+const execCount = {};
+cycles.forEach(c => execCount[c.pc] = (execCount[c.pc] || 0) + 1);
+const maxCount = Math.max(1, ...Object.values(execCount));
+const rowEl = {};
+const firstStepAt = {};
+cycles.forEach(c => { if (!(c.pc in firstStepAt)) firstStepAt[c.pc] = c.step; });
+
+for (const r of DATA.listing){
+  const n = execCount[r.addr] || 0;
+  const el = document.createElement("div");
+  el.className = "row" + (n ? "" : " dead");
+  const heat = n ? `rgba(224,119,29,${0.15 + 0.85 * n / maxCount})` : "transparent";
+  el.innerHTML = `<span class="heat" style="background:${heat}"></span><span class="addr">${hex3(r.addr)}</span>` +
+    `<span class="txt">${r.label ? `<span class="lbl">${esc(r.label)}:</span> ` : ""}${esc(r.text || r.bytes)}</span>` +
+    `<span class="cnt">${n ? "×" + n : ""}</span>`;
+  el.title = r.bytes;
+  el.onclick = () => {      // 跳到“当前步之后”第一次执行这一行的位置，循环中可反复点击
+    const after = cycles.find(c => c.pc === r.addr && c.step > cur);
+    const any = after || cycles.find(c => c.pc === r.addr);
+    if (any) go(any.step);
+  };
+  $("listing").appendChild(el);
+  rowEl[r.addr] = el;
+}
+
+const tickColor = {call:"var(--E)", ret:"var(--D)"};
+for (const e of DATA.events){
+  if (!e.taken) continue;
+  const t = document.createElement("i");
+  t.style.left = (N > 1 ? (e.step - 1) / (N - 1) * 100 : 0) + "%";
+  t.style.background = tickColor[e.kind] || (e.backward ? "var(--M)" : "var(--F)");
+  t.title = `第 ${e.step} 步 ${e.kind} ${e.fromName} → ${e.toName}`;
+  $("ticks").appendChild(t);
+}
+
+const evEls = [];
+for (const e of DATA.events){
+  if (!e.taken) continue;
+  const d = document.createElement("div");
+  d.className = "ev";
+  const arrow = e.backward ? '<span class="back">↺</span>' : "→";
+  d.innerHTML = `<span class="s">${e.step}</span>${"&nbsp;&nbsp;".repeat(e.depth)}` +
+    `<span class="k">${e.kind}</span>${esc(e.fromName)} ${arrow} ${esc(e.toName)}`;
+  d.onclick = () => go(e.step);
+  d.dataset.step = e.step;
+  $("events").appendChild(d);
+  evEls.push(d);
+}
+
+/* 栈区：程序运行期间 %rsp 到达过的范围 */
+const stackAddrs = [];
+if (DATA.stack){
+  const lo = DATA.stack[0], hi = DATA.stack[1];
+  for (let a = Math.min(hi, 1 << 20); a >= lo; a -= 8) stackAddrs.push(a);
+}
+
+/* 每一步的内存：初始映像 + 截至该步的全部成功写入 */
+function memoryAt(step){
+  const m = Object.assign({}, DATA.initMem);
+  for (let i = 0; i < step; i++)
+    for (const w of cycles[i].mem) if (w.op === "W" && w.ok) m[w.addr] = w.val;
+  return m;
+}
+
+/* ---------- 动态部分 ---------- */
+let cur = 1, timer = null;
+
+function renderStage(lines, i, c){
+  const key = STAGE_KEYS[i];
+  const idle = lines.length === 0;
+  const body = idle ? "本指令在此阶段无操作" :
+    lines.map(l => l.includes("✗") ? `<span class="err">${esc(l)}</span>` : esc(l)).join("\n");
+  const [cn, en] = DATA.stageNames[i].split(" ");
+  return `<div class="stage${idle ? " idle" : ""}" style="--glow:color-mix(in srgb, var(--${key}) 28%, transparent);animation-delay:${i * 70}ms">
+    <div class="name" style="background:var(--${key})">${cn}<small>${en || ""}</small></div>
+    <div class="body">${body}</div></div>`;
+}
+
+function go(step){
+  cur = Math.max(1, Math.min(N, step));
+  const c = cycles[cur - 1];
+  $("slider").value = cur;
+  $("stepno").textContent = cur;
+  $("stat").textContent = c.stat;
+  $("stat").className = "stat " + c.stat;
+
+  // 指令横幅
+  const r = DATA.listing.find(x => x.addr === c.pc);
+  let extra = "";
+  if (c.icode === 7) extra = c.cnd ? '<span class="chip jump">跳转</span>' : '<span class="chip nojump">不跳转</span>';
+  if (c.icode === 2 && c.name !== "rrmovq") extra = c.cnd ? '<span class="chip jump">条件成立 · 写回</span>' : '<span class="chip nojump">条件不成立 · 不写回</span>';
+  $("banner").innerHTML = `<span class="ins">${esc(r ? r.text : c.name)}</span>` +
+    `<span class="chip">${c.cat}</span><span class="chip code">PC ${hex3(c.pc)} → ${hex3(c.next)}</span>${extra}`;
+
+  // 六阶段
+  $("stages").innerHTML = c.stages.map((l, i) => renderStage(l, i, c)).join("");
+  requestAnimationFrame(() => document.querySelectorAll(".stage:not(.idle)").forEach(s => s.classList.add("pulse")));
+
+  // 程序清单
+  document.querySelectorAll(".row.cur,.row.next").forEach(e => e.classList.remove("cur", "next"));
+  if (rowEl[c.pc]){ rowEl[c.pc].classList.add("cur"); rowEl[c.pc].scrollIntoView({block:"nearest"}); }
+  if (c.stat === "AOK" && rowEl[c.next]) rowEl[c.next].classList.add("next");
+
+  // 寄存器与条件码
+  $("regs").innerHTML = DATA.regNames.map((n, i) => {
+    const chg = c.reg[i] !== c.regPrev[i];
+    return `<div class="reg${chg ? " chg" : ""}" title="${chg ? "原值 " + fmt(c.regPrev[i]) : ""}">
+      <div class="n">%${n}</div><div class="v">${fmt(c.reg[i])}</div></div>`;
+  }).join("");
+  $("cc").innerHTML = ["ZF","SF","OF"].map(k =>
+    `<div class="flag${c.cc[k] ? " on" : ""}${c.cc[k] !== c.ccPrev[k] ? " chg" : ""}">${k}=${c.cc[k]}</div>`).join("");
+
+  // 栈
+  const mem = memoryAt(cur);
+  const rsp = BigInt(c.reg[4]);
+  const written = new Set(c.mem.filter(m => m.op === "W" && m.ok).map(m => m.addr));
+  $("stack").innerHTML = stackAddrs.length ? stackAddrs.map(a => {
+    const isTop = BigInt(a) === rsp;
+    return `<div class="srow${isTop ? " top" : ""}${written.has(a) ? " w" : ""}">
+      <span class="p">${isTop ? "◀" : ""}</span><span class="a">${hex3(a)}</span><span>${a in mem ? fmt(mem[a]) : '<span style="color:#ccc">0</span>'}</span></div>`;
+  }).join("") : '<div style="padding:8px 12px;color:var(--muted)">%rsp 未指向有效栈区</div>';
+  const top = document.querySelector(".srow.top"); if (top) top.scrollIntoView({block:"nearest"});
+
+  // 控制流
+  let nowEl = null;
+  for (const d of evEls){
+    const s = +d.dataset.step;
+    d.classList.toggle("future", s > cur);
+    d.classList.toggle("now", s === cur);
+    if (s <= cur) nowEl = d;
+  }
+  if (nowEl) nowEl.scrollIntoView({block:"nearest"});
+}
+
+function play(on){
+  if (timer){ clearInterval(timer); timer = null; }
+  if (on){
+    if (cur >= N) go(1);
+    timer = setInterval(() => { if (cur >= N) play(false); else go(cur + 1); }, +$("speed").value);
+  }
+  $("play").textContent = timer ? "⏸ 暂停" : "▶ 播放";
+}
+
+$("first").onclick = () => { play(false); go(1); };
+$("last").onclick = () => { play(false); go(N); };
+$("prev").onclick = () => { play(false); go(cur - 1); };
+$("next").onclick = () => { play(false); go(cur + 1); };
+$("play").onclick = () => play(!timer);
+$("speed").onchange = () => { if (timer) play(true); };
+$("slider").oninput = e => { play(false); go(+e.target.value); };
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "SELECT") return;
+  if (e.key === "ArrowRight"){ play(false); go(cur + 1); }
+  else if (e.key === "ArrowLeft"){ play(false); go(cur - 1); }
+  else if (e.key === " "){ e.preventDefault(); play(!timer); }
+  else if (e.key === "Home"){ play(false); go(1); }
+  else if (e.key === "End"){ play(false); go(N); }
+  else return;
+});
+go(1);
+</script>
+</body>
+</html>

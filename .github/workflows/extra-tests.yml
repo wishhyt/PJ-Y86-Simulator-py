@@ -1,0 +1,28 @@
+name: Corner-case unit tests & tooling
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Corner-case unit tests
+        run: python -m unittest discover tests -v
+      - name: Analysis tools run on every official program
+        run: |
+          for f in test/*.yo; do
+            python y86.py flow "$f" --no-color > /dev/null
+            python y86.py stages "$f" --no-color > /dev/null
+          done
+          python y86.py html test/*.yo -o /tmp/viz/

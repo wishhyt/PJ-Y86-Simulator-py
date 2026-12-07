@@ -1,2 +1,10 @@
 temp_answer
 *.o
+# macOS AppleDouble files (exFAT drives)
+._*
+.DS_Store
+
+# 由 y86.py html 生成的网页（运行命令即可重新生成）
+viz/*.html
+!viz/template.html
+__pycache__/
